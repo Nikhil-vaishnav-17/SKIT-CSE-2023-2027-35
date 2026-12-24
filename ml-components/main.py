@@ -17,6 +17,11 @@ from smartkaksha_ml.components.model_loader import ModelVerifier
 from smartkaksha_ml.constants import APP_NAME
 from smartkaksha_ml.exception import SmartKakshaException
 from smartkaksha_ml.logger import get_logger, setup_logging
+from smartkaksha_ml.pipeline.data_pipeline import (
+    run_preprocessing_stage,
+    run_remove_student_stage,
+    run_validation_stage,
+)
 
 logger = get_logger("cli")
 
@@ -90,6 +95,84 @@ def cmd_verify_models(args: argparse.Namespace) -> int:
         return 1
 
 
+def cmd_validate(args: argparse.Namespace) -> int:
+    """Validate raw dataset structure, image quality, duplicates, and consent."""
+    try:
+        config_mgr = ConfigurationManager(config_path=args.config, params_path=args.params)
+        report = run_validation_stage(
+            config_mgr,
+            raw_dir=args.raw_dir,
+            report_path=args.report,
+        )
+        print(
+            f"Validation summary: valid={report.is_valid}, scanned={report.total_files_scanned}, "
+            f"valid_images={report.valid_image_count}, students={report.student_count}, "
+            f"sections={report.section_count}, sessions={report.session_count}, "
+            f"errors={report.error_count}, warnings={report.warning_count}"
+        )
+        return 0 if report.is_valid else 1
+    except SmartKakshaException as e:
+        logger.error(f"Validation failed: {e}")
+        print(f"\nError during validation: {e}\n", file=sys.stderr)
+        return 1
+
+
+def cmd_preprocess(args: argparse.Namespace) -> int:
+    """Preprocess raw images (EXIF-orient, GPS-strip, dedup) and generate split manifests."""
+    try:
+        config_mgr = ConfigurationManager(config_path=args.config, params_path=args.params)
+        report = run_preprocessing_stage(
+            config_mgr,
+            raw_dir=args.raw_dir,
+            processed_dir=args.processed_dir,
+            manifests_dir=args.manifests_dir,
+            require_eval_consent=not args.allow_missing_eval_consent,
+            clean_processed=args.clean,
+        )
+        print(
+            f"Preprocessing complete: processed={report.total_processed}, "
+            f"skipped_duplicates={report.skipped_duplicates}, "
+            f"skipped_invalid={report.skipped_invalid}, "
+            f"skipped_unconsented={report.skipped_unconsented}, "
+            f"splits={report.split_counts}, "
+            f"sessions={report.session_counts_by_split}, "
+            f"leakage_check_passed={report.leakage_check_passed}"
+        )
+        return 0
+    except SmartKakshaException as e:
+        logger.error(f"Preprocessing failed: {e}")
+        print(f"\nError during preprocessing: {e}\n", file=sys.stderr)
+        return 1
+
+
+def cmd_remove_student(args: argparse.Namespace) -> int:
+    """Erase a student's images and artifacts, log deletion tombstone, and rebuild manifests."""
+    try:
+        config_mgr = ConfigurationManager(config_path=args.config, params_path=args.params)
+        report = run_remove_student_stage(
+            config_mgr,
+            student_id=args.student_id,
+            reason=args.reason,
+            raw_dir=args.raw_dir,
+            processed_dir=args.processed_dir,
+            manifests_dir=args.manifests_dir,
+        )
+        print(
+            f"Student removed: student_id={report.student_id}, "
+            f"deleted_raw={report.deleted_raw_files}, "
+            f"deleted_processed={report.deleted_processed_files}, "
+            f"deleted_artifacts={report.deleted_artifact_files}, "
+            f"consent_updated={report.consent_updated}, "
+            f"manifests_rebuilt={report.manifests_rebuilt}, "
+            f"remaining_rows={report.remaining_manifest_rows}"
+        )
+        return 0
+    except SmartKakshaException as e:
+        logger.error(f"Student removal failed: {e}")
+        print(f"\nError during remove-student: {e}\n", file=sys.stderr)
+        return 1
+
+
 def main() -> int:
     """CLI parser setup and dispatch."""
     parser = argparse.ArgumentParser(
@@ -118,10 +201,21 @@ def main() -> int:
     subparsers.add_parser("verify-models", help="Verify models against models/MANIFEST")
 
     # validate
-    subparsers.add_parser("validate", help="Validate raw dataset structure and consent")
+    validate_parser = subparsers.add_parser("validate", help="Validate raw dataset structure and consent")
+    validate_parser.add_argument("--raw-dir", type=Path, default=None, help="Override raw data directory")
+    validate_parser.add_argument("--report", type=Path, default=None, help="Override validation JSON report path")
 
     # preprocess
-    subparsers.add_parser("preprocess", help="Run image preprocessing and split manifests")
+    prep_parser = subparsers.add_parser("preprocess", help="Run image preprocessing and split manifests")
+    prep_parser.add_argument("--raw-dir", type=Path, default=None, help="Override raw data directory")
+    prep_parser.add_argument("--processed-dir", type=Path, default=None, help="Override processed data directory")
+    prep_parser.add_argument("--manifests-dir", type=Path, default=None, help="Override manifests output directory")
+    prep_parser.add_argument("--clean", action="store_true", help="Remove existing processed directory before running")
+    prep_parser.add_argument(
+        "--allow-missing-eval-consent",
+        action="store_true",
+        help="Allow enrollment photos without evaluation_consent=true (not recommended for eval datasets)",
+    )
 
     # enroll
     enroll_parser = subparsers.add_parser("enroll", help="Enroll approved student photos into gallery")
@@ -136,6 +230,10 @@ def main() -> int:
     # remove-student
     rm_parser = subparsers.add_parser("remove-student", help="Erase student embeddings and data (DPDP)")
     rm_parser.add_argument("--student-id", type=str, required=True, help="Student ID to erase")
+    rm_parser.add_argument("--reason", type=str, default="withdrawal", help="Erasure reason logged in tombstone")
+    rm_parser.add_argument("--raw-dir", type=Path, default=None, help="Override raw data directory")
+    rm_parser.add_argument("--processed-dir", type=Path, default=None, help="Override processed data directory")
+    rm_parser.add_argument("--manifests-dir", type=Path, default=None, help="Override manifests output directory")
 
     args = parser.parse_args()
 
@@ -150,7 +248,13 @@ def main() -> int:
         return cmd_smoke_test(args)
     elif args.command == "verify-models":
         return cmd_verify_models(args)
-    elif args.command in ["validate", "preprocess", "enroll", "evaluate", "select-thresholds", "remove-student"]:
+    elif args.command == "validate":
+        return cmd_validate(args)
+    elif args.command == "preprocess":
+        return cmd_preprocess(args)
+    elif args.command == "remove-student":
+        return cmd_remove_student(args)
+    elif args.command in ["enroll", "evaluate", "select-thresholds"]:
         logger.info(f"Stage '{args.command}' scheduled for subsequent phases.")
         print(f"Stage '{args.command}' is defined in the roadmap and will be activated in its respective phase.")
         return 0

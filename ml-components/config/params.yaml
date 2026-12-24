@@ -3,6 +3,18 @@
 
 seed: 42
 
+data:
+  min_width: 320 # minimum image width in pixels
+  min_height: 240 # minimum image height in pixels
+  required_enrollment_photos: 5
+  min_classroom_photos_per_session: 1
+  max_classroom_photos_per_session: 3
+  val_split_ratio: 0.50 # fraction of classroom sessions assigned to validation (remainder to test)
+  near_duplicate_hamming_threshold: 5 # 64-bit dHash distance threshold for near-duplicate warnings
+  detection_max_side: 1280 # max side for detection copy only; full-res original is always kept
+  jpeg_quality: 95 # quality for stripped processed JPEG copies
+  back_row_face_height_target_px: 40 # reference threshold for back-row EDA findings
+
 detection:
   input_size:
     - 640

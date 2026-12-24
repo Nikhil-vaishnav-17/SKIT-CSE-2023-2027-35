@@ -17,6 +17,7 @@ from smartkaksha_ml.constants import (
 from smartkaksha_ml.entity import (
     AlignmentParams,
     AppConfig,
+    DataParams,
     DetectionParams,
     EnrollmentParams,
     LoggingConfig,
@@ -171,6 +172,20 @@ class ConfigurationManager:
         # ----------------------------------------------------------------------
         seed = int(raw_params.get("seed", 42))
 
+        raw_data = raw_params.get("data", {})
+        data_params = DataParams(
+            min_width=int(raw_data.get("min_width", 320)),
+            min_height=int(raw_data.get("min_height", 240)),
+            required_enrollment_photos=int(raw_data.get("required_enrollment_photos", 5)),
+            min_classroom_photos_per_session=int(raw_data.get("min_classroom_photos_per_session", 1)),
+            max_classroom_photos_per_session=int(raw_data.get("max_classroom_photos_per_session", 3)),
+            val_split_ratio=float(raw_data.get("val_split_ratio", 0.5)),
+            near_duplicate_hamming_threshold=int(raw_data.get("near_duplicate_hamming_threshold", 5)),
+            detection_max_side=int(raw_data.get("detection_max_side", 1280)),
+            jpeg_quality=int(raw_data.get("jpeg_quality", 95)),
+            back_row_face_height_target_px=int(raw_data.get("back_row_face_height_target_px", 40)),
+        )
+
         raw_detection = raw_params.get("detection", {})
         detection_params = DetectionParams(
             input_size=tuple(raw_detection.get("input_size", [640, 640])),
@@ -213,6 +228,7 @@ class ConfigurationManager:
 
         self._pipeline_params = PipelineParams(
             seed=seed,
+            data=data_params,
             detection=detection_params,
             alignment=alignment_params,
             enrollment=enrollment_params,

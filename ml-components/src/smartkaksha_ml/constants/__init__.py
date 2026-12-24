@@ -81,3 +81,52 @@ class SkipReason(str, Enum):
     EXCESSIVE_BLUR = "excessive_blur"
     ABNORMAL_BRIGHTNESS = "abnormal_brightness"
 
+
+# Dataset layout and manifest constants (Phase 1)
+ALLOWED_IMAGE_FORMATS: frozenset[str] = frozenset({"JPEG", "PNG"})
+ALLOWED_IMAGE_EXTENSIONS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
+RAW_ENROLLMENT_DIR_NAME: str = "enrollment"
+RAW_CLASSROOM_DIR_NAME: str = "classroom"
+ROSTER_FILE_NAME: str = "roster.csv"
+CONSENT_FILE_NAME: str = "consent.csv"
+METADATA_FILE_NAME: str = "metadata.csv"
+DELETION_LOG_FILE_NAME: str = "deletion_log.jsonl"
+VALIDATION_REPORT_FILE_NAME: str = "data_validation_report.json"
+MANIFEST_METADATA_FILE_NAME: str = "manifest_metadata.json"
+
+# Standard condition tags for subgroup evaluation (section 3.1 / 3.8)
+SUBGROUP_CONDITION_TAGS: tuple[str, ...] = (
+    "head_covering",
+    "glasses",
+    "mask",
+    "low_light",
+    "backlit",
+)
+
+
+class ImageSource(str, Enum):
+    """Origin of an image in the dataset."""
+    ENROLLMENT = "enrollment"
+    CLASSROOM = "classroom"
+
+
+class SplitName(str, Enum):
+    """Dataset split assignment (session-based for classroom photos)."""
+    ENROLLMENT = "enrollment"
+    VALIDATION = "validation"
+    TEST = "test"
+
+
+class ConsentStatus(str, Enum):
+    """Consent state tracked per student under DPDP."""
+    GRANTED = "granted"
+    WITHDRAWN = "withdrawn"
+    PENDING = "pending"
+
+
+class IssueSeverity(str, Enum):
+    """Severity of a dataset validation issue."""
+    ERROR = "error"
+    WARNING = "warning"
+
+
